@@ -1,0 +1,1 @@
+/home/sebas/Desktop/ITH/sglg/sglg-system/bot/wp.js

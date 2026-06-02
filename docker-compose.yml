@@ -47,8 +47,9 @@ services:
     restart: "no"
 
   api:
-    image: rafi-server
-    env_file: .env
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
     ports:
       - "${API_PORT:-3000}:3000"
     depends_on:

@@ -1,0 +1,11 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.env
+*.local
+*.log
+.DS_Store
+.turbo/
+coverage/
+openapi/rafi.openapi.json

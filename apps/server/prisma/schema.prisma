@@ -1,0 +1,162 @@
+// rafi data model (M0/M1 subset). Money is integer Guaraníes everywhere.
+// PostGIS geometry on Zone proves the one-command boot enables the extension.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id    Int    @id @default(autoincrement())
+  code  String @unique // ADMIN | CASHIER | KITCHEN | DELIVERY
+  name  String
+  users User[]
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  name         String
+  passwordHash String
+  phone        String?
+  roleId       Int
+  role         Role     @relation(fields: [roleId], references: [id])
+  createdAt    DateTime @default(now())
+  ordersTaken  Order[]  @relation("takenBy")
+  deliveries   Order[]         @relation("assignedDelivery")
+  batches      DeliveryBatch[] @relation("batchDriver")
+  location     DriverLocation?
+}
+
+// RF-DEL-008 — latest live location of a delivery driver (one row per driver, upserted).
+model DriverLocation {
+  userId    Int      @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lat       Float
+  lon       Float
+  updatedAt DateTime @updatedAt
+}
+
+// Configurable prep pipeline (RF-COC-002 / RN-EST-2). Color is data (RF-CFG-002).
+model PrepStage {
+  id       Int     @id @default(autoincrement())
+  name     String
+  position Int     @unique
+  color    String?
+  orders   Order[]
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String
+  products Product[]
+}
+
+model Product {
+  id         Int         @id @default(autoincrement())
+  name       String
+  priceGs    Int
+  available  Boolean     @default(true)
+  divisible  Boolean     @default(false)
+  categoryId Int
+  category   Category    @relation(fields: [categoryId], references: [id])
+  items      OrderItem[]
+}
+
+enum OrderModality {
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+
+enum OrderState {
+  VIGENTE
+  EN_TRANSITO
+  FINALIZADO
+}
+
+model Order {
+  id           Int           @id @default(autoincrement())
+  code         Int // correlativo de jornada (RF-CFG-004 resets it)
+  customerName String
+  phone        String?
+  ruc          String?
+  modality     OrderModality @default(PICKUP)
+  state        OrderState    @default(VIGENTE)
+  priority     Int           @default(1) // >=2 = urgente (RF-PED-009)
+  totalGs      Int           @default(0)
+  note         String?
+  prepStageId  Int?
+  prepStage    PrepStage?    @relation(fields: [prepStageId], references: [id])
+  takenById    Int?
+  takenBy      User?         @relation("takenBy", fields: [takenById], references: [id])
+  // Customers (RF-CLI), delivery assignment/batches (RF-DEL), payments (RF-PAY)
+  customerId   Int?
+  customer     Customer?     @relation(fields: [customerId], references: [id])
+  assignedToId Int?
+  assignedTo   User?         @relation("assignedDelivery", fields: [assignedToId], references: [id])
+  batchId      Int?
+  batch        DeliveryBatch? @relation(fields: [batchId], references: [id])
+  paymentMethod String? // CASH | CARD | QR | TRANSFER (RF-PAY-001)
+  paid         Boolean       @default(false)
+  factura      Boolean       @default(false) // RF-PAY-003 (RUC => factura)
+  items        OrderItem[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([state, priority])
+}
+
+// RF-CLI-001/002 — customer record for autocompleting orders.
+model Customer {
+  id        Int      @id @default(autoincrement())
+  name      String
+  ruc       String?
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  orders    Order[]
+}
+
+// RF-DEL-003/004 — a group of delivery orders dispatched together with a driver.
+model DeliveryBatch {
+  id        Int      @id @default(autoincrement())
+  code      Int
+  driverId  Int?
+  driver    User?    @relation("batchDriver", fields: [driverId], references: [id])
+  createdAt DateTime @default(now())
+  orders    Order[]
+}
+
+// RF-CFG — generic key/value config (theme tokens, params).
+model Setting {
+  key   String @id
+  value Json
+}
+
+model OrderItem {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId Int?
+  product   Product? @relation(fields: [productId], references: [id])
+  label     String
+  quantity  Int      @default(1)
+  fractions Json? // structured, not delimited strings
+  modifiers Json?
+  priceGs   Int
+}
+
+// Delivery coverage zone — PostGIS polygon + flat fee. Point-in-polygon with a
+// priority tiebreak resolves the cost (RF-DEL-001/002 / RN-DEL-1..3).
+model Zone {
+  id       Int                                   @id @default(autoincrement())
+  name     String
+  priority Int                                   @default(0)
+  feeGs    Int
+  area     Unsupported("geometry(Polygon, 4326)")
+}

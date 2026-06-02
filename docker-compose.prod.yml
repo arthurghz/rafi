@@ -1,0 +1,27 @@
+# Production overlay. Apply on top of the base compose file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up
+#
+# Only overrides — the base file (docker-compose.yml) defines the full stack.
+# The web service already builds an nginx runtime image (apps/web/Dockerfile),
+# so nothing extra is needed there beyond the restart policy.
+
+services:
+  # Datastores: keep them internal-only — clear the host-published ports.
+  # NOTE: Compose *merges* list fields like `ports`, so `ports: []` would not
+  # remove the base ports. The `!reset` tag (Compose v2.24+) clears them.
+  postgres:
+    restart: always
+    ports: !reset []
+
+  redis:
+    restart: always
+    ports: !reset []
+
+  # One-shot migration gate is unchanged; it still runs once and exits 0,
+  # which the api depends_on via service_completed_successfully.
+
+  api:
+    restart: always
+
+  web:
+    restart: always

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 22 + corepack-managed pnpm (matches packageManager in package.json).
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Enable corepack
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Contracts must be built first: the server consumes @rafi/contracts from
+      # its compiled dist/ (the web app aliases to source via Vite).
+      - name: Build contracts
+        run: pnpm --filter @rafi/contracts build
+
+      - name: Generate Prisma client
+        run: pnpm --filter @rafi/server exec prisma generate
+
+      - name: Typecheck server
+        run: pnpm --filter @rafi/server typecheck
+
+      - name: Build server
+        run: pnpm --filter @rafi/server build
+
+      - name: Build web
+        run: pnpm --filter @rafi/web build
+
+      # OpenAPI contract-drift check — enable once the generated artifact is
+      # committed to the repo:
+      #   - run: pnpm --filter @rafi/contracts gen:openapi
+      #   - run: git diff --exit-code
